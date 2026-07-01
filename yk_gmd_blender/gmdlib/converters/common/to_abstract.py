@@ -6,35 +6,44 @@ from enum import Enum
 from typing import List, Tuple, cast, Union, TypeVar, Generic, Optional
 
 from mathutils import Matrix
-from yk_gmd_blender.gmdlib.abstract.gmd_attributes import GMDAttributeSet, GMDUnk14, GMDUnk12, GMDMaterial
-from yk_gmd_blender.gmdlib.abstract.gmd_mesh import GMDMesh, GMDSkinnedMesh, GMDMeshIndices
-from yk_gmd_blender.gmdlib.abstract.gmd_scene import GMDScene
-from yk_gmd_blender.gmdlib.abstract.gmd_shader import GMDShader, GMDVertexBufferLayout, GMDVertexBuffer
-from yk_gmd_blender.gmdlib.abstract.nodes.gmd_bone import GMDBone
-from yk_gmd_blender.gmdlib.abstract.nodes.gmd_node import GMDNode
-from yk_gmd_blender.gmdlib.abstract.nodes.gmd_object import GMDUnskinnedObject, GMDSkinnedObject, GMDBoundingBox
-from yk_gmd_blender.gmdlib.errors.error_reporter import ErrorReporter
-from yk_gmd_blender.gmdlib.structure.common.attribute import AttributeStruct
-from yk_gmd_blender.gmdlib.structure.common.checksum_str import ChecksumStrStruct
-from yk_gmd_blender.gmdlib.structure.common.file import FileData_Common
-from yk_gmd_blender.gmdlib.structure.common.material_base import MaterialBaseStruct
-from yk_gmd_blender.gmdlib.structure.common.mesh import IndicesStruct, MeshStruct
-from yk_gmd_blender.gmdlib.structure.common.node import NodeType, NodeStruct, NodeStackOp
-from yk_gmd_blender.gmdlib.structure.common.unks import Unk14Struct, Unk12Struct
-from yk_gmd_blender.gmdlib.structure.common.vertex_buffer_layout import VertexBufferLayoutStruct
-from yk_gmd_blender.gmdlib.structure.version import VersionProperties
-from yk_gmd_blender.structurelib.base import FixedSizeArrayUnpacker
-from yk_gmd_blender.structurelib.primitives import c_uint16, c_uint8
+from ...abstract.gmd_attributes import GMDAttributeSet, GMDUnk14, GMDUnk12, GMDMaterial
+from ...abstract.gmd_mesh import GMDMesh, GMDSkinnedMesh, GMDMeshIndices
+from ...abstract.gmd_scene import GMDScene
+from ...abstract.gmd_shader import GMDShader, GMDVertexBufferLayout, GMDVertexBuffer
+from ...abstract.nodes.gmd_blendshape import GMDBlendShape
+from ...abstract.nodes.gmd_bone import GMDBone
+from ...abstract.nodes.gmd_node import GMDNode
+from ...abstract.nodes.gmd_object import GMDUnskinnedObject, GMDSkinnedObject, GMDBoundingBox
+from ...errors.error_reporter import ErrorReporter
+from ...structure.common.attribute import AttributeStruct
+from ...structure.common.checksum_str import ChecksumStrStruct
+from ...structure.common.file import FileData_Common
+from ...structure.common.material_base import MaterialBaseStruct
+from ...structure.common.mesh import IndicesStruct, MeshStruct
+from ...structure.common.node import NodeType, NodeStruct, NodeStackOp
+from ...structure.common.unks import Unk14Struct, Unk12Struct
+from ...structure.common.vertex_buffer_layout import VertexBufferLayoutStruct
+from ...structure.version import VersionProperties
+from ....structurelib.base import FixedSizeArrayUnpacker
+from ....structurelib.primitives import c_uint16, c_uint8
 
 
 class ParentStack:
-    def __init__(self):
+    def __init__(self, error: ErrorReporter):
         self.stack = []
+        self.error = error
 
     def handle_node(self, stack_op: NodeStackOp, to_push: GMDNode):
         if stack_op in [NodeStackOp.PopPush, NodeStackOp.Pop]:
-            self.stack.pop()
-        if stack_op in [NodeStackOp.PopPush, NodeStackOp.Push]:
+            if not self.stack:
+                self.error.recoverable("Trying to pop() out the top of the GMD."
+                                       "This GMD is likely intended to be included underneath another hierarchy,"
+                                       "so exporting it may not work."
+                                       "Disable Strict Import to hide this message and continue importing.")
+            else:
+                self.stack.pop()
+        # TODO need to figoure out how to hande PopPush BlendShapes
+        if stack_op in [NodeStackOp.PopPush, NodeStackOp.Push] and not isinstance(to_push, GMDBlendShape):
             self.stack.append(to_push)
 
     def __bool__(self):
@@ -100,10 +109,11 @@ class GMDAbstractor_Common(abc.ABC, Generic[TFileData]):
             abstract_layout = GMDVertexBufferLayout.build_vertex_buffer_layout_from_flags(
                 layout_struct.vertex_packing_flags, assume_skinned_vertex_buffers, self.error)
             if abstract_layout.bytes_per_vertex() != layout_struct.bytes_per_vertex:
-                self.error.fatal(
+                self.error.recoverable(
                     f"Abstract Layout BPV {abstract_layout.bytes_per_vertex()} didn't match "
                     f"expected {layout_struct.bytes_per_vertex}\n"
                     f"Packing Flags {layout_struct.vertex_packing_flags:08x} created layout {abstract_layout}")
+                abstract_layout = abstract_layout.with_forced_bpv(layout_struct.bytes_per_vertex, self.error)
 
             if self.vertex_import_mode == VertexImportMode.NO_VERTICES:
                 # Create an empty vertex buffer
@@ -219,8 +229,11 @@ class GMDAbstractor_Common(abc.ABC, Generic[TFileData]):
                                           node_name_arr: List[ChecksumStrStruct], matrix_arr: List[Matrix],
                                           object_bboxes: List[GMDBoundingBox]) \
             -> List[GMDNode]:
+
+        # def create_gmd_node(node_struct: NodeStruct, parent) -> GMDNode:
+
         nodes = []
-        parent_stack = ParentStack()
+        parent_stack = ParentStack(self.error)
         for bone_idx, node_struct in enumerate(node_arr):
             name = node_name_arr[node_struct.name_index].text
 
@@ -230,8 +243,22 @@ class GMDAbstractor_Common(abc.ABC, Generic[TFileData]):
 
             node: GMDNode
 
-            # This is guaranteed to be a bone node
-            if node_struct.node_type == NodeType.MatrixTransform:
+            if node_struct.node_type == NodeType.BlendShape:
+                node = GMDBlendShape(
+                    name=name,
+                    node_type=node_struct.node_type,
+
+                    pos=node_struct.pos,
+                    rot=node_struct.rot,
+                    scale=node_struct.scale,
+
+                    world_pos=node_struct.world_pos,
+                    anim_axis=node_struct.anim_axis,
+
+                    parent=parent_stack.peek() if parent_stack else None,
+                    flags=node_struct.flags
+                )
+            elif node_struct.node_type == NodeType.MatrixTransform:
                 node = GMDBone(
                     name=name,
                     node_type=node_struct.node_type,

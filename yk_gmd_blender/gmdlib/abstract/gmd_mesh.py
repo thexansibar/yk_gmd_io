@@ -4,9 +4,9 @@ from typing import List, Optional, Generator, Tuple, Iterable
 
 import numpy as np
 
-from yk_gmd_blender.gmdlib.abstract.gmd_attributes import GMDAttributeSet
-from yk_gmd_blender.gmdlib.abstract.gmd_shader import GMDVertexBuffer, GMDSkinnedVertexBuffer
-from yk_gmd_blender.gmdlib.abstract.nodes.gmd_bone import GMDBone
+from .gmd_attributes import GMDAttributeSet
+from .gmd_shader import GMDVertexBuffer, GMDSkinnedVertexBuffer
+from .nodes.gmd_bone import GMDBone
 
 
 def iterate_three(x: array.ArrayType) -> Generator[Tuple[int, int, int], None, None]:
@@ -127,13 +127,34 @@ class GMDSkinnedMesh(GMDMesh):
 
     def __post_init__(self):
         super().__post_init__()
-        referenced_bone_indices = set(np.unique(
-            np.where(self.vertices_data.weight_data > 0, self.vertices_data.bone_data, -1)).flatten())
+        weights = self.vertices_data.weight_data
+        bones = self.vertices_data.bone_data
+
+        # Some files use max-uint (0xFF/0xFFFF) as an "unused" bone sentinel.
+        # If it appears with non-zero weight, treat it as a dead influence instead of crashing import.
+        invalid_weighted_mask = np.logical_and(weights > 0, bones >= len(self.relevant_bones))
+        if np.any(invalid_weighted_mask):
+            invalid_weighted_indices = set(np.unique(bones[invalid_weighted_mask]).tolist())
+            sentinel_index = None
+            if np.issubdtype(bones.dtype, np.unsignedinteger):
+                sentinel_index = np.iinfo(bones.dtype).max
+
+            if sentinel_index is not None and invalid_weighted_indices == {sentinel_index}:
+                weights = weights.copy()
+                weights[invalid_weighted_mask] = 0
+                self.vertices_data.weight_data = weights
+
+        # Cast to a signed type first so the "-1 for unused" marker can't wrap to 255 on uint8 data.
+        referenced_bone_indices = set(np.unique(np.where(weights > 0, bones.astype(np.int64), -1)).flatten())
         referenced_bone_indices.discard(-1)
-        if not self.empty and (not referenced_bone_indices or not self.relevant_bones):
-            raise TypeError(
-                f"Mesh is skinned but references no bones. "
-                f"referenced_indices: {referenced_bone_indices}, relevant_bones: {self.relevant_bones}")
+        # This is allowed: under non-strict circumstances,
+        # particularly with GMDVertexBufferLayout.force_bpv_positions_only,
+        # we can end up importing a vertex buffer that doesn't actually reference bones.
+        # Better to let it work out.
+        # if not self.empty and (not referenced_bone_indices or not self.relevant_bones):
+        #     raise TypeError(
+        #         f"Mesh is skinned but references no bones. "
+        #         f"referenced_indices: {referenced_bone_indices}, relevant_bones: {self.relevant_bones}")
         if referenced_bone_indices and max(referenced_bone_indices) >= len(self.relevant_bones):
             raise Exception(
                 f"Mesh uses {len(self.relevant_bones)} bones "
