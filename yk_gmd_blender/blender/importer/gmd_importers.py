@@ -55,7 +55,6 @@ class BaseImportGMD:
                                       ("TEXTURE", "[Texture]", "Diffuse Texture name"),
                                   ],
                                   default="COLLECTION_TEXTURE")
-
     fuse_vertices: BoolProperty(name="Fuse Vertices",
                                 description="If True, meshes that are attached to the same object "
                                             "will have duplicate vertices removed.",
@@ -121,7 +120,7 @@ class ImportSkinnedGMD(BaseImportGMD, Operator, ImportHelper):
     """Loads a GMD file into blender"""
     bl_idname = "import_scene.gmd_skinned"
     bl_label = "Import Yakuza Skinned GMD for Modelling"
-
+    
     import_hierarchy: BoolProperty(name="Import Hierarchy",
                                    description="If True, will import the full node hierarchy including skeleton bones. "
                                                "This is required if you want to export the scene later. "
@@ -131,7 +130,13 @@ class ImportSkinnedGMD(BaseImportGMD, Operator, ImportHelper):
                                  description="If True, will import the full object hierarchy. "
                                              "This is required if you want to export the scene later.",
                                  default=True)
-
+    vanity_shaders: BoolProperty(name"Import Vanity Shaders"
+                                  description="Vanity Shaders for Render Artists",
+                                  items=[
+                                      ("If true, this will import xansibar's DE shaders."),
+                                      ("This is for rendering only, IT WILL BREAK EXPORT FUNCTIONALITY!",)
+                                  ],
+                                  default=False)
     def draw(self, context):
         layout = self.layout
 
