@@ -9,18 +9,18 @@ from bpy.types import (
     OperatorFileListElement,
 )
 from bpy_extras.io_utils import ImportHelper
-from yk_gmd_blender.blender.common import GMDGame
-from yk_gmd_blender.blender.error_reporter import BlenderErrorReporter
-from yk_gmd_blender.blender.importer.scene_creators.animation import GMDAnimationSceneCreator
-from yk_gmd_blender.blender.importer.scene_creators.base import GMDSceneCreatorConfig, MaterialNamingType
-from yk_gmd_blender.blender.importer.scene_creators.skinned import GMDSkinnedSceneCreator
-from yk_gmd_blender.blender.importer.scene_creators.unskinned import GMDUnskinnedSceneCreator
-from yk_gmd_blender.gmdlib.converters.common.to_abstract import FileImportMode, VertexImportMode
-from yk_gmd_blender.gmdlib.errors.error_classes import GMDImportExportError
-from yk_gmd_blender.gmdlib.errors.error_reporter import StrictErrorReporter, LenientErrorReporter
-from yk_gmd_blender.gmdlib.io import read_abstract_scene_from_filedata_object, \
+from ..common import GMDGame
+from ..error_reporter import BlenderErrorReporter
+from .scene_creators.animation import GMDAnimationSceneCreator
+from .scene_creators.base import GMDSceneCreatorConfig, MaterialNamingType
+from .scene_creators.skinned import GMDSkinnedSceneCreator
+from .scene_creators.unskinned import GMDUnskinnedSceneCreator
+from ...gmdlib.converters.common.to_abstract import FileImportMode, VertexImportMode
+from ...gmdlib.errors.error_classes import GMDImportExportError
+from ...gmdlib.errors.error_reporter import StrictErrorReporter, LenientErrorReporter
+from ...gmdlib.io import read_abstract_scene_from_filedata_object, \
     read_gmd_structures
-from yk_gmd_blender.gmdlib.structure.version import VersionProperties, GMDVersion
+from ...gmdlib.structure.version import VersionProperties, GMDVersion
 
 
 class BaseImportGMD:
@@ -55,6 +55,7 @@ class BaseImportGMD:
                                       ("TEXTURE", "[Texture]", "Diffuse Texture name"),
                                   ],
                                   default="COLLECTION_TEXTURE")
+
     fuse_vertices: BoolProperty(name="Fuse Vertices",
                                 description="If True, meshes that are attached to the same object "
                                             "will have duplicate vertices removed.",
@@ -120,7 +121,7 @@ class ImportSkinnedGMD(BaseImportGMD, Operator, ImportHelper):
     """Loads a GMD file into blender"""
     bl_idname = "import_scene.gmd_skinned"
     bl_label = "Import Yakuza Skinned GMD for Modelling"
-    
+
     import_hierarchy: BoolProperty(name="Import Hierarchy",
                                    description="If True, will import the full node hierarchy including skeleton bones. "
                                                "This is required if you want to export the scene later. "
@@ -130,13 +131,7 @@ class ImportSkinnedGMD(BaseImportGMD, Operator, ImportHelper):
                                  description="If True, will import the full object hierarchy. "
                                              "This is required if you want to export the scene later.",
                                  default=True)
-    vanity_shaders: BoolProperty(name"Import Vanity Shaders"
-                                  description="Vanity Shaders for Render Artists",
-                                  items=[
-                                      ("If true, this will import xansibar's DE shaders."),
-                                      ("This is for rendering only, IT WILL BREAK EXPORT FUNCTIONALITY!",)
-                                  ],
-                                  default=False)
+
     def draw(self, context):
         layout = self.layout
 
